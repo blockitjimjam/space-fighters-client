@@ -1,4 +1,5 @@
 import { hash } from './mathutils.js';
+
 export class StarType {
     static Neutron = new StarType("Neutron");
     static WhiteDwarf = new StarType("WhiteDwarf");
@@ -6,7 +7,7 @@ export class StarType {
     static GType = new StarType("GType");
     static SubGiant = new StarType("SubGiant");
     static Giant = new StarType("Giant");
-    static SuperGiant = new StarType("Giant");
+    static SuperGiant = new StarType("SuperGiant");
 
     constructor(name) {
         this.name = name;
@@ -15,31 +16,35 @@ export class StarType {
         return `StarType.${this.name}`;
     }
 }
+
 export class Star {
     static BLOOM_LAYER = 1;
     constructor(x, y, z, scene) {
         this.size = this.calculateSize(x, y, z);
-        this.type = this.determineType(this.size); // Star type based on size
-        this.texturePath = this.getTexturePath(this.type); // Texture path based on type
-        this.geometry = new THREE.SphereGeometry(this.size, 120, 120); // Star geometry
-        this.texture = new THREE.TextureLoader().load(this.texturePath); // Load star texture
+        this.type = this.determineType(this.size);
+        this.texturePath = this.getTexturePath(this.type);
+        this.lighting = this.getLight(this.type);
+        this.emissiveIntensity = this.getEmissiveIntensity(this.type);
+
+        this.geometry = new THREE.SphereGeometry(this.size, 120, 120);
+        this.texture = new THREE.TextureLoader().load(this.texturePath);
         this.material = new THREE.MeshStandardMaterial({
             map: this.texture,
-            emissive: new THREE.Color(this.getLight()[2]),
-            emissiveIntensity: 15, // Brightness
+            emissive: new THREE.Color(this.lighting[2]),
+            emissiveIntensity: this.emissiveIntensity,
             emissiveMap: this.texture,
         });
-        this.lighting = this.getLight(this.type);
-        this.light = new THREE.PointLight(this.lighting[2], this.lighting[0], this.lighting[1])
+
+        this.light = new THREE.PointLight(this.lighting[2], this.lighting[0], this.lighting[1]);
         this.mesh = new THREE.Mesh(this.geometry, this.material);
         this.light.position.set(x, y, z);
-        this.mesh.position.set(x, y, z); // Set star position
+        this.mesh.position.set(x, y, z);
         this.mesh.layers.set(this.BLOOM_LAYER);
-        scene.add(this.mesh); // Add star to scene
+
+        scene.add(this.mesh);
         scene.add(this.light);
     }
 
-    // Determine the type of the star based on size
     determineType(size) {
         if (size < 10) return StarType.Neutron;
         if (size < 50) return StarType.RedDwarf;
@@ -50,7 +55,6 @@ export class Star {
         return StarType.SuperGiant;
     }
 
-    // Get the texture path based on star type
     getTexturePath(type) {
         switch (type) {
             case StarType.Neutron:
@@ -67,6 +71,7 @@ export class Star {
                 return '../assets/solar-system/sun.jpg';
         }
     }
+
     getLight(type) {
         switch (type) {
             case StarType.Neutron:
@@ -82,35 +87,34 @@ export class Star {
             case StarType.SuperGiant:
                 return [1.5, 1000000, 0xffea00];
             default:
-                return 1.0;
+                return [1.0, 100000, 0xffffff];
         }
     }
+
     calculateSize(x, y, z) {
         const noise = hash(x, y, z);
-        return noise * 3000; 
+        return noise * 3000;
     }
 
-    // Get the emissive intensity based on star type
     getEmissiveIntensity(type) {
         switch (type) {
             case StarType.Neutron:
-                return Math.random() * 0.5 + 0.2; // Dimmer stars
+                return Math.random() * 0.5 + 0.2;
             case StarType.RedDwarf:
             case StarType.WhiteDwarf:
                 return Math.random() * 1.0 + 0.5;
             case StarType.GType:
-                return 2.0; // Sun-like stars
+                return 2.0;
             case StarType.SubGiant:
             case StarType.Giant:
-                return Math.random() * 5.0 + 2.0; // Brighter stars
+                return Math.random() * 5.0 + 2.0;
             case StarType.SuperGiant:
-                return Math.random() * 10.0 + 5.0; // Extremely bright stars
+                return Math.random() * 10.0 + 5.0;
             default:
                 return 1.0;
         }
     }
 
-    // Log the details of the star
     logDetails(x, y, z) {
         console.log(`Loaded star - full star details:
         Type: ${this.type.toString()}

@@ -42,10 +42,10 @@ export class StarSystem {
         });
     }
     remove() {
-        scene.remove(this.star.mesh);
-        scene.remove(this.star.light);
+        this.scene.remove(this.star.mesh);
+        this.scene.remove(this.star.light);
         this.planets.forEach((planet) => {
-            scene.remove(planet.mesh);
+            this.scene.remove(planet.mesh);
         });
     }
 }

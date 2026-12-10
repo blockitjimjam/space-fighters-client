@@ -73,7 +73,7 @@ function init(username) {
     75, // Field of view
     window.innerWidth / window.innerHeight, // Aspect ratio
     0.0001, // Near clipping plane
-    10000000000 // Far clipping plane
+    100000000000 // Far clipping plane
   );
   function seededRandom(seed) {
     let value = seed % 2147483647;
@@ -84,13 +84,60 @@ function init(username) {
     };
   }
   camera.position.z = 5;
-  const starCount = 110000; // Number of stars
+const maxStarDistance = 100000000000; // Hide stars past this distance from the camera
+const fadeStartDistance = maxStarDistance * 0.7; // Start fading out here
+
+const starMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uMaxDistance: { value: maxStarDistance },
+    uFadeStart: { value: fadeStartDistance },
+    uPointSize: { value: 2.0 },
+    uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+  },
+  vertexShader: /* glsl */ `
+    uniform float uMaxDistance;
+    uniform float uFadeStart;
+    uniform float uPointSize;
+    uniform float uPixelRatio;
+    varying float vAlpha;
+
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      float dist = distance(cameraPosition, worldPosition.xyz);
+
+      float fade = 1.0 - smoothstep(uFadeStart, uMaxDistance, dist);
+      vAlpha = fade;
+
+      gl_Position = projectionMatrix * viewMatrix * worldPosition;
+      gl_PointSize = fade > 0.001 ? uPointSize * uPixelRatio : 0.0;
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    varying float vAlpha;
+
+    void main() {
+      if (vAlpha <= 0.001) discard;
+
+      vec2 centered = gl_PointCoord - vec2(0.5);
+      float r = length(centered) * 2.0;
+      float circle = 1.0 - smoothstep(0.25, 1.0, r);
+
+      gl_FragColor = vec4(1.0, 1.0, 1.0, circle * vAlpha);
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  size: 1, // Star size
+  sizeAttenuation: false,
+});
+  const starCount = 1100000; // Number of stars
   const starGeometry = new THREE.BufferGeometry();
   const starPositions = new Float32Array(starCount * 3); // x, y, z for each star
   const starSpheres = []; // Array to keep track of spheres near stars
   let textureLoader = new THREE.TextureLoader();
-  const maxRadius = 5000000000; // Maximum radius of the starfield
-  const thresholdDistance = 400000;
+  const maxRadius = 500000000000; // Maximum radius of the starfield
+  const thresholdDistance = 800000;
   const movement = {
     forward: false,
     backward: false,
@@ -107,8 +154,8 @@ function init(username) {
   const warpSpeeds = {
     One: 5000,
     Two: 50000,
-    Three: 100000,
-    Four: 2000000
+    Three: 100000000,
+    Four: 2000000000
   }
   const impulseSpeeds = {
     Slow: 0.003,
@@ -121,6 +168,7 @@ function init(username) {
   const fovSpeed = 0.01; // How quickly FOV changes
   const composer = new THREE.EffectComposer(renderer);
   composer.setSize(window.innerWidth, window.innerHeight);
+  composer.setPixelRatio(window.devicePixelRatio)
   const renderPass = new THREE.RenderPass(scene, camera);
   let warpMode = warpSpeeds.One;
   let impulseMode = impulseSpeeds.Slow;
@@ -154,26 +202,32 @@ function init(username) {
     }
   });
 
-  const seed = 90732; // Your seed value (use the same value for consistent results)
-  const random = seededRandom(seed); // Create a random function with the seed
+  const seed = 90732;
+const random = seededRandom(seed);
 
-  for (let i = 0; i < starCount; i++) {
-    const r = (random() * maxRadius) + 400000;
-    const theta = random() * Math.PI * 2; // Random angle
-    const phi = Math.acos(2 * random() - 1); // Random angle for sphere distribution
+const minRadius = 400000;
+const outerRadius = minRadius + maxRadius;
+const rMinCubed = Math.pow(minRadius, 3);
+const rMaxCubed = Math.pow(outerRadius, 3);
 
-    const x = r * Math.sin(phi) * Math.cos(theta);
-    const y = r * Math.sin(phi) * Math.sin(theta);
-    const z = r * Math.cos(phi);
-    starPositions.set([x, y, z], i * 3); // Set star position in the array
-  }
+for (let i = 0; i < starCount; i++) {
+  // Uniform in volume (r^3), then cube root for radius r
+  const r = Math.cbrt(rMinCubed + random() * (rMaxCubed - rMinCubed));
+  const theta = random() * Math.PI * 2;
+  const phi = Math.acos(2 * random() - 1);
+
+  const sinPhi = Math.sin(phi);
+  const x = r * sinPhi * Math.cos(theta);
+  const y = r * sinPhi * Math.sin(theta);
+  const z = r * Math.cos(phi);
+
+  starPositions[i * 3] = x;
+  starPositions[i * 3 + 1] = y;
+  starPositions[i * 3 + 2] = z;
+}
 
   starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
   const starTexture = textureLoader.load('./assets/stars/startexture.svg');
-  const starMaterial = new THREE.PointsMaterial({
-    size: 1, // Star size
-    sizeAttenuation: false, // Stars appear smaller with distance
-  });
 
   // Create the starfield
   const stars = new THREE.Points(starGeometry, starMaterial);
@@ -514,27 +568,56 @@ function init(username) {
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   document.body.appendChild(renderer.domElement);
-  let solarSystem = new SolarSystem(scene);
+  let solarSystem = new SolarSystem(scene, 17800, 9, 10000);
 
-  let nebula = new Nebula(scene, new THREE.Vector3(3115000000, 0, 1000000000), 200000000, 31, 500000);
+  const nebulaCount = 150; // Adjust based on how many nebulae you want in the volume
+const nebulaMinRadius = 400000;
+const nebulaOuterRadius = nebulaMinRadius + maxRadius;
+const nebulaRMinCubed = Math.pow(nebulaMinRadius, 3);
+const nebulaRMaxCubed = Math.pow(nebulaOuterRadius, 3);
+
+const nebulaPaletteTypes = ['emission', 'reflection', 'pillars'];
+const nebulaRandom = seededRandom(seed ^ 0x5f3759df); // Derived from your seed for independent draws
+const nebulae = [];
+
+for (let i = 0; i < nebulaCount; i++) {
+  // Equal volume distribution from nebulaMinRadius to nebulaOuterRadius
+  const r = Math.cbrt(
+    nebulaRMinCubed + nebulaRandom() * (nebulaRMaxCubed - nebulaRMinCubed)
+  );
+  const theta = nebulaRandom() * Math.PI * 2;
+  const phi = Math.acos(2 * nebulaRandom() - 1);
+
+  const sinPhi = Math.sin(phi);
+  const x = r * sinPhi * Math.cos(theta);
+  const y = r * sinPhi * Math.sin(theta);
+  const z = r * Math.cos(phi);
+
+  const position = new THREE.Vector3(x, y, z);
+
+  // Vary size and cloud count slightly around your baseline values
+  const mainRadius = 2000000 * (0.75 + nebulaRandom() * 0.65);
+  const sphereCount = 6;
+  const particleCount = 10000;
+  const paletteType =
+    nebulaPaletteTypes[Math.floor(nebulaRandom() * nebulaPaletteTypes.length)];
+
+  const nebula = new Nebula(
+    scene,
+    position,
+    mainRadius,
+    sphereCount,
+    particleCount,
+    paletteType
+  );
+  nebulae.push(nebula);
+}
   // Light setup
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5); // Soft white light
   scene.add(ambientLight);
-  let sunGeometry = new THREE.SphereGeometry(981, 120, 120);
-  let sunTexture = textureLoader.load('./assets/solar-system/sun.jpg');
-  let sunMaterial = new THREE.MeshStandardMaterial({
-    map: sunTexture,
-    emissive: new THREE.Color(0xffffff), // Red emissive color
-    emissiveIntensity: 15, // Emissive strength
-    emissiveMap: sunTexture, // Optional: use the texture as an emissive map
-  });
-  let sun = new THREE.Mesh(sunGeometry, sunMaterial);
-  sun.position.set(5000, 5, 5);
-  scene.add(sun);
 
-  const pointLight = new THREE.PointLight(0xfff18a, 2, 200000);
-  pointLight.position.set(5000, 5, 5);
-  scene.add(pointLight);
+
+
 
   window.ship = false;
   loader.load('../assets/models/placeholdership.obj', (object) => {
@@ -573,7 +656,7 @@ function init(username) {
       //     "Earth",
       //     playerTextContainer,
       //     solarSystem.planets["earth"],
-      //     ship,
+      //     ship,/iu
       //     1000000
       // )
     );
@@ -597,8 +680,8 @@ function init(username) {
   const bloomPass = new THREE.UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
     2,
-    1,
-    0.95
+    0.4,
+    2
   );
 
   // Warp Shader (for radial blur)
@@ -864,7 +947,7 @@ function init(username) {
         speed = impulseMode;
       }
     }
-
+    const deltaTime = clock.getDelta();
 
     if (ship) {
       // Update ship position with interpolation
@@ -931,7 +1014,7 @@ function init(username) {
       if (Object.values(movement).some(value => value)) {
         updatePlayerPositionThrottled();
       }
-      const deltaTime = clock.getDelta();
+      
       markers.forEach((element) => { element.update() });
       for (let i = myLasers.length - 1; i >= 0; i--) {
         const isActive = myLasers[i].update(deltaTime);
